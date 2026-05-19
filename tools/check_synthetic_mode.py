@@ -6,7 +6,7 @@ import time
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-SYNTHETIC_NAME = "SyntheticEEG"
+SYNTHETIC_NAME = "EEG"
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
@@ -121,7 +121,7 @@ def _wait_for_synthetic_stream(timeout_sec: float = 8.0) -> dict[str, object]:
             if stream.get("name") == SYNTHETIC_NAME:
                 return stream
         time.sleep(0.2)
-    raise RuntimeError("SyntheticEEG LSL stream was not found")
+    raise RuntimeError("EEG LSL stream was not found")
 
 
 def _wait_for_buffer(receiver, window_seconds: float, timeout_sec: float = 5.0) -> None:

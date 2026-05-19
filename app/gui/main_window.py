@@ -1,13 +1,17 @@
 from __future__ import annotations
 
-from PySide6.QtCore import QObject, QThread, QTimer, Qt, Signal, Slot
+from PySide6.QtCore import QObject, QSize, QThread, QTimer, Qt, Signal, Slot
+from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (
     QComboBox,
     QGridLayout,
+    QHBoxLayout,
     QLabel,
     QMainWindow,
     QProgressBar,
     QPushButton,
+    QSizePolicy,
+    QSlider,
     QVBoxLayout,
     QWidget,
 )
@@ -59,6 +63,148 @@ class SessionUpdateWorker(QObject):
         self.status_ready.emit(self.session_manager.update(force=force))
 
 
+class ControlSignalPlot(QWidget):
+    def __init__(self, max_points: int = 80) -> None:
+        super().__init__()
+        self.max_points = max_points
+        self.values: list[float] = []
+        self.setFixedHeight(170)
+        self.setMinimumWidth(420)
+        self.setMaximumWidth(620)
+        self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+
+    def add_value(self, value: float) -> None:
+        self.values.append(max(0.0, min(1.0, float(value))))
+        if len(self.values) > self.max_points:
+            self.values = self.values[-self.max_points :]
+        self.update()
+
+    def minimumSizeHint(self) -> QSize:
+        return QSize(420, 170)
+
+    def paintEvent(self, event) -> None:
+        painter = QPainter(self)
+        rect = self.rect().adjusted(1, 1, -1, -1)
+        painter.fillRect(rect, QColor(30, 30, 30))
+        painter.setPen(QPen(QColor(85, 85, 85), 1))
+        painter.drawRect(rect)
+        painter.setPen(QColor(230, 230, 230))
+        painter.drawText(rect.adjusted(8, 4, -8, -4), Qt.AlignmentFlag.AlignTop, "Control signal over time")
+
+        plot_rect = rect.adjusted(44, 28, -12, -28)
+        painter.setPen(QPen(QColor(65, 65, 65), 1))
+        for fraction, label in ((0.0, "0"), (0.5, "0.5"), (1.0, "1.0")):
+            y = plot_rect.bottom() - fraction * plot_rect.height()
+            painter.drawLine(plot_rect.left(), int(y), plot_rect.right(), int(y))
+            painter.setPen(QColor(175, 175, 175))
+            painter.drawText(8, int(y) + 4, label)
+            painter.setPen(QPen(QColor(65, 65, 65), 1))
+        painter.setPen(QColor(175, 175, 175))
+        painter.drawText(plot_rect.left(), rect.bottom() - 7, "time")
+        painter.drawText(plot_rect.right() - 80, rect.bottom() - 7, "control 0..1")
+
+        if len(self.values) < 2:
+            painter.setPen(QColor(145, 145, 145))
+            painter.drawText(plot_rect, Qt.AlignmentFlag.AlignCenter, "waiting for data")
+            return
+
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setPen(QPen(QColor(95, 190, 255), 2))
+        step_x = plot_rect.width() / max(1, len(self.values) - 1)
+        points = []
+        for index, value in enumerate(self.values):
+            x = plot_rect.left() + index * step_x
+            y = plot_rect.bottom() - value * plot_rect.height()
+            points.append((x, y))
+        for start, end in zip(points, points[1:]):
+            painter.drawLine(int(start[0]), int(start[1]), int(end[0]), int(end[1]))
+
+
+class BandPowerPlot(QWidget):
+    def __init__(self) -> None:
+        super().__init__()
+        self.values = {
+            "theta": 0.0,
+            "alpha": 0.0,
+            "beta": 0.0,
+            "alpha_beta": 0.0,
+        }
+        self.setFixedHeight(240)
+        self.setMinimumWidth(420)
+        self.setMaximumWidth(620)
+        self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+
+    def set_values(
+        self,
+        theta: float,
+        alpha: float,
+        beta: float,
+        alpha_beta: float,
+    ) -> None:
+        self.values = {
+            "theta": max(0.0, float(theta)),
+            "alpha": max(0.0, float(alpha)),
+            "beta": max(0.0, float(beta)),
+            "alpha_beta": max(0.0, float(alpha_beta)),
+        }
+        self.update()
+
+    def minimumSizeHint(self) -> QSize:
+        return QSize(420, 240)
+
+    def paintEvent(self, event) -> None:
+        painter = QPainter(self)
+        rect = self.rect().adjusted(1, 1, -1, -1)
+        painter.fillRect(rect, QColor(30, 30, 30))
+        painter.setPen(QPen(QColor(85, 85, 85), 1))
+        painter.drawRect(rect)
+        painter.setPen(QColor(230, 230, 230))
+        painter.drawText(rect.adjusted(8, 6, -8, -4), Qt.AlignmentFlag.AlignTop, "EEG band powers + ratios")
+
+        plot_rect = rect.adjusted(58, 54, -22, -68)
+        max_value = max(self.values.values())
+        max_axis = max(max_value * 1.2, 1.0)
+
+        painter.setPen(QPen(QColor(65, 65, 65), 1))
+        for fraction, label in ((0.0, "0"), (0.5, f"{max_axis / 2:.2g}"), (1.0, f"{max_axis:.2g}")):
+            y = plot_rect.bottom() - fraction * plot_rect.height()
+            painter.drawLine(plot_rect.left(), int(y), plot_rect.right(), int(y))
+            painter.setPen(QColor(175, 175, 175))
+            painter.drawText(8, int(y) + 4, label)
+            painter.setPen(QPen(QColor(65, 65, 65), 1))
+
+        painter.setPen(QColor(175, 175, 175))
+        painter.drawText(8, 34, "value, µV² / ratio")
+        painter.drawText(plot_rect.right() - 64, rect.bottom() - 10, "feature")
+
+        bars = [
+            ("theta\n4-7 Hz", self.values["theta"], QColor(120, 190, 255)),
+            ("alpha\n8-12 Hz", self.values["alpha"], QColor(120, 225, 160)),
+            ("beta\n13-30 Hz", self.values["beta"], QColor(255, 175, 105)),
+            ("alpha/beta\nratio", self.values["alpha_beta"], QColor(205, 170, 255)),
+        ]
+        bar_width = max(22, plot_rect.width() // 11)
+        gap = plot_rect.width() / len(bars)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        for index, (label, value, color) in enumerate(bars):
+            center_x = plot_rect.left() + gap * (index + 0.5)
+            bar_height = 0 if max_axis <= 0 else value / max_axis * plot_rect.height()
+            left = int(center_x - bar_width / 2)
+            top = int(plot_rect.bottom() - bar_height)
+            painter.fillRect(left, top, int(bar_width), int(bar_height), color)
+            painter.setPen(QColor(235, 235, 235))
+            painter.drawText(left - 18, top - 6, f"{value:.3g}")
+            painter.setPen(QColor(210, 210, 210))
+            painter.drawText(
+                left - 28,
+                plot_rect.bottom() + 8,
+                int(bar_width) + 56,
+                44,
+                Qt.AlignmentFlag.AlignCenter,
+                label,
+            )
+
+
 class MainWindow(QMainWindow):
     session_update_requested = Signal(bool)
 
@@ -105,9 +251,6 @@ class MainWindow(QMainWindow):
         self.status_label = QLabel("Готово. Нажмите кнопку поиска, чтобы найти LSL-потоки.")
         self.status_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
-        hint_label = QLabel("Для проверки без OpenBCI запустите SyntheticEEG stream.")
-        hint_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-
         self.stream_combo = QComboBox()
         self.stream_combo.addItem("LSL-потоки пока не найдены")
 
@@ -126,7 +269,15 @@ class MainWindow(QMainWindow):
         self.stop_session_button.setEnabled(False)
         self.stop_session_button.clicked.connect(self.stop_session)
 
-        details_layout = QGridLayout()
+        details_widget = QWidget()
+        details_widget.setMaximumWidth(920)
+        details_layout = QGridLayout(details_widget)
+        details_layout.setContentsMargins(0, 0, 0, 0)
+        details_layout.setHorizontalSpacing(12)
+        details_layout.setVerticalSpacing(6)
+        details_layout.setColumnMinimumWidth(0, 150)
+        details_layout.setColumnStretch(0, 0)
+        details_layout.setColumnStretch(1, 1)
         self.stream_name_label = QLabel("-")
         self.sample_rate_label = QLabel("-")
         self.channel_count_label = QLabel("-")
@@ -137,22 +288,27 @@ class MainWindow(QMainWindow):
         self.artifact_status_label = QLabel("-")
         self.baseline_ready_label = QLabel("нет")
         self.control_signal_label = QLabel("0.000")
-        self.sound_volume_label = QLabel("0.000")
         self.log_path_label = QLabel("-")
         self.log_path_label.setWordWrap(True)
         self.channel_names_label.setWordWrap(True)
         self.signal_quality_bar = QProgressBar()
         self.signal_quality_bar.setRange(0, 100)
         self.signal_quality_bar.setValue(0)
+        self.signal_quality_bar.setTextVisible(False)
+        self.signal_quality_bar.setFixedWidth(180)
         self.control_signal_bar = QProgressBar()
         self.control_signal_bar.setRange(0, 100)
         self.control_signal_bar.setValue(0)
-        self.sound_volume_bar = QProgressBar()
-        self.sound_volume_bar.setRange(0, 100)
-        self.sound_volume_bar.setValue(0)
-        self.theta_value_label = QLabel("0.000")
-        self.alpha_value_label = QLabel("0.000")
-        self.beta_value_label = QLabel("0.000")
+        self.control_signal_bar.setTextVisible(False)
+        self.control_signal_bar.setFixedWidth(180)
+        self.control_signal_plot = ControlSignalPlot()
+        self.band_power_plot = BandPowerPlot()
+        self.audio_volume_slider = QSlider(Qt.Orientation.Horizontal)
+        self.audio_volume_slider.setRange(0, 100)
+        self.audio_volume_slider.setValue(int(round(self.config.audio_default_volume * 100)))
+        self.audio_volume_slider.setFixedWidth(180)
+        self.audio_volume_slider.valueChanged.connect(self._on_master_volume_changed)
+        self.audio_volume_value_label = QLabel(f"{self.audio_volume_slider.value()}%")
         details_layout.addWidget(QLabel("Stream name:"), 0, 0)
         details_layout.addWidget(self.stream_name_label, 0, 1)
         details_layout.addWidget(QLabel("Sample rate:"), 1, 0)
@@ -161,47 +317,70 @@ class MainWindow(QMainWindow):
         details_layout.addWidget(self.channel_count_label, 2, 1)
         details_layout.addWidget(QLabel("Channel names:"), 3, 0)
         details_layout.addWidget(self.channel_names_label, 3, 1)
-        details_layout.addWidget(QLabel("Audio:"), 4, 0)
-        details_layout.addWidget(self.audio_status_label, 4, 1)
-        details_layout.addWidget(QLabel("Current stage:"), 5, 0)
-        details_layout.addWidget(self.stage_label, 5, 1)
-        details_layout.addWidget(QLabel("Timer:"), 6, 0)
-        details_layout.addWidget(self.timer_label, 6, 1)
-        details_layout.addWidget(QLabel("Artifact status:"), 7, 0)
-        details_layout.addWidget(self.artifact_status_label, 7, 1)
-        details_layout.addWidget(QLabel("Baseline ready:"), 8, 0)
-        details_layout.addWidget(self.baseline_ready_label, 8, 1)
-        details_layout.addWidget(QLabel("Control signal:"), 9, 0)
-        details_layout.addWidget(self.control_signal_label, 9, 1)
-        details_layout.addWidget(QLabel("Sound volume:"), 10, 0)
-        details_layout.addWidget(self.sound_volume_label, 10, 1)
-        details_layout.addWidget(QLabel("Log file path:"), 11, 0)
-        details_layout.addWidget(self.log_path_label, 11, 1)
+        details_layout.addWidget(QLabel("Current stage:"), 4, 0)
+        details_layout.addWidget(self.stage_label, 4, 1)
+        details_layout.addWidget(QLabel("Timer:"), 5, 0)
+        details_layout.addWidget(self.timer_label, 5, 1)
+        details_layout.addWidget(QLabel("Artifact status:"), 6, 0)
+        details_layout.addWidget(self.artifact_status_label, 6, 1)
+        details_layout.addWidget(QLabel("Baseline ready:"), 7, 0)
+        details_layout.addWidget(self.baseline_ready_label, 7, 1)
+        details_layout.addWidget(QLabel("Control signal:"), 8, 0)
+        details_layout.addWidget(self.control_signal_label, 8, 1)
+        details_layout.addWidget(QLabel("Log file path:"), 9, 0)
+        details_layout.addWidget(self.log_path_label, 9, 1)
 
-        indicators_layout = QGridLayout()
+        indicators_widget = QWidget()
+        indicators_widget.setMaximumWidth(620)
+        indicators_layout = QGridLayout(indicators_widget)
+        indicators_layout.setContentsMargins(0, 0, 0, 0)
+        indicators_layout.setHorizontalSpacing(12)
+        indicators_layout.setVerticalSpacing(6)
+        indicators_layout.setColumnMinimumWidth(0, 150)
         indicators_layout.addWidget(QLabel("Signal quality:"), 0, 0)
         indicators_layout.addWidget(self.signal_quality_bar, 0, 1)
-        indicators_layout.addWidget(QLabel("Control signal:"), 1, 0)
+        indicators_layout.addWidget(QLabel("Control:"), 1, 0)
         indicators_layout.addWidget(self.control_signal_bar, 1, 1)
-        indicators_layout.addWidget(QLabel("Sound volume:"), 2, 0)
-        indicators_layout.addWidget(self.sound_volume_bar, 2, 1)
-        indicators_layout.addWidget(QLabel("Theta:"), 3, 0)
-        indicators_layout.addWidget(self.theta_value_label, 3, 1)
-        indicators_layout.addWidget(QLabel("Alpha:"), 4, 0)
-        indicators_layout.addWidget(self.alpha_value_label, 4, 1)
-        indicators_layout.addWidget(QLabel("Beta:"), 5, 0)
-        indicators_layout.addWidget(self.beta_value_label, 5, 1)
+        indicators_layout.addWidget(QLabel("Volume:"), 2, 0)
+        volume_layout = QHBoxLayout()
+        volume_layout.setContentsMargins(0, 0, 0, 0)
+        volume_layout.addWidget(self.audio_volume_slider)
+        volume_layout.addWidget(self.audio_volume_value_label)
+        indicators_layout.addLayout(volume_layout, 2, 1)
+
+        left_panel = QWidget()
+        left_layout = QVBoxLayout(left_panel)
+        left_layout.setContentsMargins(0, 0, 0, 0)
+        left_layout.setSpacing(8)
+        left_layout.addWidget(details_widget)
+        left_layout.addWidget(QLabel("Live indicators"))
+        left_layout.addWidget(indicators_widget)
+        left_layout.addStretch(1)
+
+        graph_title = QLabel("Graphs")
+        right_panel = QWidget()
+        right_layout = QVBoxLayout(right_panel)
+        right_layout.setContentsMargins(0, 0, 0, 0)
+        right_layout.setSpacing(10)
+        right_layout.addWidget(graph_title)
+        right_layout.addWidget(self.control_signal_plot)
+        right_layout.addWidget(self.band_power_plot)
+        right_layout.addStretch(1)
+
+        content_layout = QHBoxLayout()
+        content_layout.setContentsMargins(0, 0, 0, 0)
+        content_layout.setSpacing(28)
+        content_layout.addWidget(left_panel, 0, Qt.AlignmentFlag.AlignTop)
+        content_layout.addWidget(right_panel, 0, Qt.AlignmentFlag.AlignTop)
+        content_layout.addStretch(1)
 
         layout.addStretch(1)
         layout.addWidget(title)
         layout.addWidget(self.status_label)
-        layout.addWidget(hint_label)
         layout.addWidget(self.stream_combo)
         layout.addWidget(self.find_streams_button, alignment=Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self.connect_button, alignment=Qt.AlignmentFlag.AlignCenter)
-        layout.addLayout(details_layout)
-        layout.addWidget(QLabel("Live indicators"))
-        layout.addLayout(indicators_layout)
+        layout.addLayout(content_layout)
         layout.addWidget(self.start_session_button, alignment=Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self.stop_session_button, alignment=Qt.AlignmentFlag.AlignCenter)
         layout.addStretch(1)
@@ -352,15 +531,15 @@ class MainWindow(QMainWindow):
         self.artifact_status_label.setText(str(status["artifact_status"]))
         self.baseline_ready_label.setText("да" if bool(status.get("baseline_ready", False)) else "нет")
         control_signal = float(status["control_signal"])
-        sound_volume = float(status["sound_volume"])
         self.control_signal_label.setText(f"{control_signal:.3f}")
-        self.sound_volume_label.setText(f"{sound_volume:.3f}")
         self.signal_quality_bar.setValue(_signal_quality_percent(str(status["artifact_status"])))
         self.control_signal_bar.setValue(int(round(control_signal * 100)))
-        self.sound_volume_bar.setValue(int(round(sound_volume * 100)))
-        self.theta_value_label.setText(f"{float(status.get('theta', 0.0)):.4g}")
-        self.alpha_value_label.setText(f"{float(status.get('alpha', 0.0)):.4g}")
-        self.beta_value_label.setText(f"{float(status.get('beta', 0.0)):.4g}")
+        self.control_signal_plot.add_value(control_signal)
+        theta = float(status.get("theta", 0.0))
+        alpha = float(status.get("alpha", 0.0))
+        beta = float(status.get("beta", 0.0))
+        alpha_beta = float(status.get("alpha_beta", 0.0))
+        self.band_power_plot.set_values(theta, alpha, beta, alpha_beta)
         log_path = str(status.get("log_path", ""))
         if log_path:
             self.log_path_label.setText(log_path)
@@ -389,6 +568,10 @@ class MainWindow(QMainWindow):
 
     def _audio_frequency_text(self) -> str:
         return "/".join(f"{frequency:g}" for frequency in self.config.audio_drone_frequencies_hz)
+
+    def _on_master_volume_changed(self, value: int) -> None:
+        self.audio_volume_value_label.setText(f"{value}%")
+        self.audio_beacon.set_master_volume(value / 100.0)
 
     def closeEvent(self, event) -> None:
         self.session_timer.stop()

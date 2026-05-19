@@ -29,9 +29,8 @@ class AudioBeacon:
             frequencies_hz = (frequency_hz,)
         self.frequencies_hz = tuple(float(freq) for freq in (frequencies_hz or config.audio_drone_frequencies_hz))
         self.sample_rate = int(sample_rate or config.audio_sample_rate)
-        self.default_volume = float(
-            config.audio_default_volume if default_volume is None else default_volume
-        )
+        self.default_volume = float(config.audio_default_volume if default_volume is None else default_volume)
+        self._master_volume = float(np.clip(self.default_volume, 0.0, 1.0))
         if gain is None and max_amplitude is not None:
             gain = max_amplitude
         self.gain = float(config.audio_gain if gain is None else gain)
@@ -39,7 +38,8 @@ class AudioBeacon:
             fade_seconds = ramp_seconds
         self.fade_seconds = float(config.audio_fade_seconds if fade_seconds is None else fade_seconds)
 
-        self._target_volume = float(np.clip(self.default_volume, 0.0, 1.0))
+        self._control_volume = 0.0
+        self._target_volume = 0.0
         self._current_volume = 0.0
         self._phases = np.zeros(len(self.frequencies_hz), dtype=np.float64)
         self._stream = None
@@ -48,7 +48,17 @@ class AudioBeacon:
 
     def set_volume(self, volume: float) -> None:
         with self._lock:
-            self._target_volume = float(np.clip(volume, 0.0, 1.0))
+            self._control_volume = float(np.clip(volume, 0.0, 1.0))
+            self._target_volume = self._control_volume * self._master_volume
+
+    def set_master_volume(self, volume: float) -> None:
+        with self._lock:
+            self._master_volume = float(np.clip(volume, 0.0, 1.0))
+            self._target_volume = self._control_volume * self._master_volume
+
+    def get_master_volume(self) -> float:
+        with self._lock:
+            return self._master_volume
 
     def start(self) -> bool:
         if self.is_running():

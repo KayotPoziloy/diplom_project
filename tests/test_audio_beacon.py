@@ -48,7 +48,7 @@ def test_audio_beacon_fallback_does_not_raise(monkeypatch) -> None:
 
 
 def test_audio_beacon_clamps_volume() -> None:
-    beacon = AudioBeacon()
+    beacon = AudioBeacon(default_volume=1.0)
     beacon.set_volume(2.0)
 
     assert beacon._target_volume == 1.0
@@ -56,6 +56,18 @@ def test_audio_beacon_clamps_volume() -> None:
     beacon.set_volume(-2.0)
 
     assert beacon._target_volume == 0.0
+
+
+def test_audio_beacon_master_volume_scales_control_volume() -> None:
+    beacon = AudioBeacon(default_volume=0.5)
+    beacon.set_volume(1.0)
+
+    assert beacon._target_volume == 0.5
+
+    beacon.set_master_volume(0.2)
+
+    assert beacon._target_volume == 0.2
+    assert beacon.get_master_volume() == 0.2
 
 
 def test_audio_beacon_generates_mono_ambient_drone_without_nan() -> None:

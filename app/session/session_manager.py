@@ -34,6 +34,8 @@ class SessionSnapshot:
     theta: float = 0.0
     alpha: float = 0.0
     beta: float = 0.0
+    alpha_beta: float = 0.0
+    theta_alpha: float = 0.0
     message: str = ""
     log_path: str = ""
 
@@ -48,6 +50,8 @@ class SessionSnapshot:
             "theta": self.theta,
             "alpha": self.alpha,
             "beta": self.beta,
+            "alpha_beta": self.alpha_beta,
+            "theta_alpha": self.theta_alpha,
             "message": self.message,
             "log_path": self.log_path,
         }
@@ -224,6 +228,8 @@ class SessionManager:
             theta=float(features.get("theta", 0.0)),
             alpha=float(features.get("alpha", 0.0)),
             beta=float(features.get("beta", 0.0)),
+            alpha_beta=float(features.get("alpha_beta", 0.0)),
+            theta_alpha=float(features.get("theta_alpha", 0.0)),
             message="Baseline ready" if self.state == SessionState.RUNNING else "Calibrating baseline",
             log_path=self.log_path,
         )
@@ -255,6 +261,8 @@ class SessionManager:
             theta=float(features.get("theta", 0.0)),
             alpha=float(features.get("alpha", 0.0)),
             beta=float(features.get("beta", 0.0)),
+            alpha_beta=float(features.get("alpha_beta", 0.0)),
+            theta_alpha=float(features.get("theta_alpha", 0.0)),
             message="Running",
             log_path=self.log_path,
         )

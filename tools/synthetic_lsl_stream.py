@@ -7,7 +7,7 @@ import time
 import numpy as np
 from pylsl import StreamInfo, StreamOutlet
 
-STREAM_NAME = "SyntheticEEG"
+STREAM_NAME = "EEG"
 STREAM_TYPE = "EEG"
 SAMPLE_RATE = 250
 CHANNELS = [
